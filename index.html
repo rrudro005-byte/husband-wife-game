@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#17152d"><title>HUSBAND & WIFE — Couple Game</title>
+<style>
+:root{--bg:#17152d;--panel:#24213f;--line:#464064;--pink:#ff79ad;--purple:#9b8cff;--text:#fff;--muted:#c9c3df}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(circle at top,#32264f,var(--bg) 55%);color:var(--text);font-family:system-ui,Arial,sans-serif;min-height:100vh}
+main{max-width:650px;margin:auto;padding:18px 14px 35px}.brand{text-align:center;padding:15px 0 20px}.logo{font-size:42px}.brand h1{font-size:clamp(25px,7vw,36px);margin:5px 0;letter-spacing:1px}.brand p{margin:0;color:var(--muted)}
+.card{background:#24213fee;border:1px solid var(--line);border-radius:20px;padding:18px;margin:12px 0;box-shadow:0 12px 35px #0003}
+h2{font-size:20px;margin:0 0 12px}.muted{color:var(--muted);font-size:14px;line-height:1.5}
+input{width:100%;padding:14px;border-radius:12px;border:1px solid #595174;background:#17152d;color:white;font-size:16px;margin:7px 0 12px}
+button{border:0;border-radius:13px;padding:14px 16px;background:linear-gradient(110deg,var(--pink),var(--purple));color:#20152d;font-size:15px;font-weight:800;width:100%;margin:5px 0;cursor:pointer}
+button.secondary{background:#3b365d;color:white;border:1px solid #625987}button:disabled{opacity:.45;cursor:not-allowed}
+.row{display:flex;gap:9px}.row>*{flex:1;min-width:0}.hidden{display:none!important}
+.roomcode{font-size:30px;letter-spacing:7px;text-align:center;font-weight:900;color:#ffd5e6;padding:10px}
+.status{text-align:center;color:#ffe0a5;min-height:22px;font-size:14px;margin-top:8px}
+.playerlist{display:flex;gap:10px}.player{flex:1;background:#302b50;padding:12px;border-radius:13px;text-align:center}.player b{display:block}.tag{font-size:12px;color:#c9c3df}
+.question{font-size:22px;line-height:1.35;text-align:center;padding:22px 8px;color:#ffe1ed}
+.pill{display:inline-block;padding:5px 10px;border-radius:99px;background:#39335d;color:#e9ddff;font-size:12px}
+footer{text-align:center;color:#9f98bd;font-size:12px;padding:12px}
+</style></head>
+<body><main>
+<header class="brand"><div class="logo">💜</div><h1>HUSBAND & WIFE</h1><p>Two phones · One room · Play together</p></header>
+<section class="card" id="setup"><h2>👤 Your player</h2>
+<input id="name" maxlength="18" placeholder="Enter your name">
+<div class="row"><button id="create">Create Room</button><button class="secondary" id="showjoin">Join Room</button></div>
+<div id="joinbox" class="hidden"><input id="roominput" maxlength="6" placeholder="Enter 6-character room code" style="text-transform:uppercase"><button id="join">Join Game</button></div>
+<p class="muted">Create a room and share its code with the other player. Both players need internet access.</p></section>
+<section class="card hidden" id="lobby"><div class="pill">WAITING ROOM</div><div class="roomcode" id="codeview">------</div>
+<p class="muted" style="text-align:center">Share this code with the other player.</p>
+<div class="playerlist"><div class="player"><b id="p1">Waiting…</b><span class="tag">Player 1</span></div><div class="player"><b id="p2">Waiting…</b><span class="tag">Player 2</span></div></div>
+<div id="hostactions"><button id="startgame" disabled>Start Couple Quiz</button></div><button class="secondary" id="leave">Leave Room</button></section>
+<section class="card hidden" id="game"><div class="row"><span class="pill" id="round">ROUND 1</span><span class="pill" id="turn">Both players answer</span></div>
+<div class="question" id="question">Your question will appear here.</div><div id="answers"><button id="reveal">I answered — Next question</button></div>
+<div class="status" id="gamestatus"></div><button class="secondary" id="backlobby">Back to room</button></section>
+<div class="status" id="status">Ready when you are.</div>
+<footer>Couple quiz prototype · Firebase Realtime Database connected in this build.</footer>
+</main>
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import { getDatabase, ref, set, get, update, onValue, remove } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
+
+const firebaseConfig = {
+  apiKey: "AIzaSyB9ZVzrHQEp04-3oZ1wWg2mBSAqAR5NFM0",
+  authDomain: "husband-wife-game.firebaseapp.com",
+  databaseURL: "https://husband-wife-game-default-rtdb.firebaseio.com",
+  projectId: "husband-wife-game",
+  storageBucket: "husband-wife-game.firebasestorage.app",
+  messagingSenderId: "244693078603",
+  appId: "1:244693078603:web:30b4885671ccb18ed033ce",
+  measurementId: "G-8ENZE2C2J1"
+};
+const app=initializeApp(firebaseConfig), db=getDatabase(app);
+const $=id=>document.getElementById(id);
+let room=null,playerId=null,playerName="",host=false,unsub=null,roomData=null;
+const questions=[
+"Which activity would you both enjoy doing on a free day?",
+"Who is more likely to laugh during a serious moment?",
+"What is one skill you would like to learn together?",
+"Which food would you both choose for a movie night?",
+"Who is better at remembering important dates?",
+"What is one place you would like to visit together someday?",
+"Who takes longer to get ready?",
+"Which game should you challenge each other to next?",
+"Who is more likely to start dancing when a favourite song plays?",
+"What is one small thing that always makes your day better?"
+];
+function status(s){$("status").textContent=s}
+function show(id){["setup","lobby","game"].forEach(x=>$(x).classList.toggle("hidden",x!==id))}
+function makeCode(){return Math.random().toString(36).slice(2,8).toUpperCase()}
+function watchRoom(){
+ if(unsub)unsub();
+ unsub=onValue(ref(db,`rooms/${room}`),snap=>{
+  roomData=snap.val();
+  if(!roomData){status("Room was closed.");show("setup");return}
+  const ps=Object.values(roomData.players||{});
+  $("p1").textContent=ps[0]?.name||"Waiting…";$("p2").textContent=ps[1]?.name||"Waiting…";
+  $("startgame").disabled=ps.length<2;
+  if(roomData.started){show("game");renderGame()}else show("lobby");
+ },err=>status("Database error: "+err.message));
+}
+async function createRoom(){
+ playerName=$("name").value.trim();if(!playerName){status("Enter your name first.");return}
+ room=makeCode();playerId="p1";host=true;
+ try{await set(ref(db,`rooms/${room}`),{host:playerId,started:false,round:0,players:{p1:{name:playerName}}});
+ $("codeview").textContent=room;show("lobby");watchRoom();status("Room created. Share the code.");}
+ catch(e){status("Could not create room: "+e.message)}
+}
+async function joinRoom(){
+ playerName=$("name").value.trim();room=$("roominput").value.trim().toUpperCase();
+ if(!playerName||room.length!==6){status("Enter your name and a 6-character room code.");return}
+ try{const r=ref(db,`rooms/${room}`),snap=await get(r),data=snap.val();
+ if(!data){status("Room not found. Check the code.");return}
+ const ps=data.players||{};if(ps.p1&&ps.p2){status("This room already has two players.");return}
+ playerId=ps.p1?"p2":"p1";host=false;
+ await update(r,{[`players/${playerId}`]:{name:playerName}});
+ $("codeview").textContent=room;show("lobby");watchRoom();status("Joined room successfully.");
+ }catch(e){status("Could not join room: "+e.message)}
+}
+function renderGame(){
+ const n=roomData.round||0;
+ $("round").textContent=`ROUND ${Math.min(n+1,questions.length)} / ${questions.length}`;
+ $("question").textContent=questions[n%questions.length];
+ $("gamestatus").textContent=roomData.lastMessage||"Discuss your answer together, then move to the next question.";
+ $("reveal").textContent=n>=questions.length-1?"Finish game":"Next question";
+}
+$("create").onclick=createRoom;$("showjoin").onclick=()=>$("joinbox").classList.toggle("hidden");$("join").onclick=joinRoom;
+$("startgame").onclick=async()=>{if(host&&room)try{await update(ref(db,`rooms/${room}`),{started:true,round:0,lastMessage:"Game started! Both players answer the question."})}catch(e){status(e.message)}};
+$("reveal").onclick=async()=>{if(!roomData||!host)return;let n=(roomData.round||0)+1;if(n>=questions.length){await update(ref(db,`rooms/${room}`),{started:false,round:0,lastMessage:"You finished the quiz! Play again whenever you like."});status("Quiz completed!");return}await update(ref(db,`rooms/${room}`),{round:n,lastMessage:`Question ${n+1}. Take turns answering.`})};
+$("backlobby").onclick=()=>{if(host&&room)update(ref(db,`rooms/${room}`),{started:false})};
+$("leave").onclick=async()=>{if(room&&playerId){await remove(ref(db,`rooms/${room}/players/${playerId}`));if(host)await remove(ref(db,`rooms/${room}`))}if(unsub)unsub();room=null;show("setup");status("You left the room.")};
+</script></body></html>
